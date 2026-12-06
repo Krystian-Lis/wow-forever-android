@@ -1,6 +1,5 @@
 package com.winlator.container;
 
-import android.os.Environment;
 import android.util.Log;
 
 import com.winlator.box86_64.Box86_64Preset;
@@ -57,7 +56,7 @@ public class Container {
             "MEDIACONV_BLANK_AUDIO_FILE=/data/data/app.wowforever/files/imagefs/home/xuser/blank.wav",
             "MEDIACONV_BLANK_VIDEO_FILE=/data/data/app.wowforever/files/imagefs/home/xuser/blank.mkv",
     };
-    public static final String DEFAULT_DRIVES = "D:"+Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)+"E:/data/data/app.wowforever/storage";
+    public static final String DEFAULT_DRIVES = "E:/data/data/app.wowforever/storage";
     public static final String DEFAULT_VARIANT = DefaultVersion.VARIANT;
     public static final String DEFAULT_WINE_VERSION = DefaultVersion.WINE_VERSION;
     public static final byte STARTUP_SELECTION_NORMAL = 0;

@@ -36,18 +36,11 @@ public abstract class WineUtils {
         FileUtils.symlink(zTarget, dosdevicesPath + "/z:");
 
 
-        // Auto-fix containers missing D: and E: drives
+        // Auto-fix containers missing the E: drive (the app's own storage). There is deliberately no D: drive
+        // for the shared Download folder: the game only gets its own folder.
         String currentDrives = container.getDrives();
-        if (!currentDrives.contains("D:") || !currentDrives.contains("E:")) {
-            Log.d("WineUtils", "Container missing D: or E: drives, adding them...");
-            String missingDrives = "";
-            if (!currentDrives.contains("D:")) {
-                missingDrives += "D:" + android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
-            }
-            if (!currentDrives.contains("E:")) {
-                missingDrives += "E:/data/data/app.wowforever/storage";
-            }
-            String updatedDrives = missingDrives + currentDrives;
+        if (!currentDrives.contains("E:")) {
+            String updatedDrives = "E:/data/data/app.wowforever/storage" + currentDrives;
             container.setDrives(updatedDrives);
             container.saveData();
             Log.d("WineUtils", "Updated container drives to: " + updatedDrives);

@@ -3,7 +3,6 @@ package app.gamenative.ui.screen.wow
 import android.content.Context
 import app.gamenative.ui.screen.wow.auth.BattleNetBrowserLogin
 import android.os.Build
-import android.os.Environment
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,7 +20,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
@@ -58,7 +56,6 @@ import app.gamenative.ui.theme.WowGold
 import app.gamenative.ui.theme.WowMuted
 import app.gamenative.ui.theme.WowSubtle
 import app.gamenative.ui.util.SnackbarManager
-import app.gamenative.utils.StorageUtils
 import com.winlator.container.Container
 import com.winlator.container.ContainerManager
 import com.winlator.contents.ContentProfile
@@ -107,7 +104,6 @@ fun WoWForeverScreen(
     var showLoginDialog by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf(READY_STATUS) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var showStoragePermissionDialog by remember { mutableStateOf(false) }
     var versionStatus by remember { mutableStateOf<WowClientDownloader.VersionCheckResult?>(null) }
     var isCheckingVersion by remember { mutableStateOf(false) }
     var isUpdating by remember { mutableStateOf(false) }
@@ -129,16 +125,11 @@ fun WoWForeverScreen(
     }
 
     fun checkFiles(): Boolean {
-        files = GamePath.status(context, gamePath)
+        files = GamePath.status(gamePath)
         if (files.isWrongGame) {
             errorMessage = "Incompatible game (${files.products.joinToString()}). WoW Forever requires World of Warcraft Forever ($TARGET_PRODUCT)."
         }
         return files.isReady
-    }
-
-    fun denyStorageAccess() {
-        files = files.copy(hasStorageAccess = false)
-        showStoragePermissionDialog = true
     }
 
     fun resetLaunch() {
@@ -150,10 +141,6 @@ fun WoWForeverScreen(
 
     fun launchGame() {
         if (isLaunching || files.isWrongGame) return
-        if (!files.hasStorageAccess) {
-            showStoragePermissionDialog = true
-            return
-        }
         isLaunching = true
         errorMessage = null
         statusText = "Preparing components..."
@@ -170,10 +157,6 @@ fun WoWForeverScreen(
                 onLaunch(containerId)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: StorageAccessDeniedException) {
-                isLaunching = false
-                statusText = READY_STATUS
-                denyStorageAccess()
             } catch (e: Exception) {
                 Timber.e(e, "Error launching WoW Forever")
                 errorMessage = e.message ?: "Launch failed"
@@ -212,21 +195,6 @@ fun WoWForeverScreen(
         }
     }
 
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        val path = StorageUtils.getPathFromTreeUri(context, uri) ?: return@rememberLauncherForActivityResult
-        val root = GamePath.findGameRoot(File(path)) ?: GamePath.installDirFor(File(path)).also { it.mkdirs() }
-        errorMessage = null
-        gamePath = root.absolutePath
-        GamePath.save(context, gamePath)
-        versionStatus = null
-        val ok = checkFiles()
-        if (!files.hasStorageAccess) {
-            showStoragePermissionDialog = true
-        } else if (ok) {
-            checkVersionStatus()
-        }
-    }
-
     val addonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         errorMessage = null
@@ -245,7 +213,6 @@ fun WoWForeverScreen(
                 SnackbarManager.show("Installed ${installed.joinToString()}")
             } catch (e: Exception) {
                 Timber.e(e, "Add-on import failed")
-                if (e.isPermissionDenied()) denyStorageAccess()
                 errorMessage = "Add-on import failed: ${e.message}"
             }
         }
@@ -267,10 +234,6 @@ fun WoWForeverScreen(
 
     fun downloadGameFiles(failure: String, work: (File, (String) -> Unit) -> Unit, onSuccess: () -> Unit) {
         if (isUpdating || isLaunching) return
-        if (!files.hasStorageAccess) {
-            showStoragePermissionDialog = true
-            return
-        }
         isUpdating = true
         updateStatusText = "Connecting to Blizzard CDN..."
         errorMessage = null
@@ -283,7 +246,6 @@ fun WoWForeverScreen(
                 onSuccess()
             } catch (e: Exception) {
                 Timber.e(e, failure)
-                if (e.isPermissionDenied()) denyStorageAccess()
                 errorMessage = "$failure: ${e.message}"
                 isUpdating = false
             }
@@ -312,10 +274,6 @@ fun WoWForeverScreen(
 
     LaunchedEffect(gamePath) {
         val ready = checkFiles()
-        // Every setup path reads or writes shared storage, so ask up front rather than after the user picks one.
-        if (!files.hasStorageAccess) {
-            showStoragePermissionDialog = true
-        }
         Timber.i("WoWForeverScreen LaunchedEffect: gamePath=$gamePath, ready=$ready, hasSavedLogin=$hasSavedLogin, shouldAutoLaunch=${WoWLauncherState.shouldAutoLaunch}")
         when {
             !ready || !hasSavedLogin -> {
@@ -400,7 +358,6 @@ fun WoWForeverScreen(
                             },
                             ready = files.hasForever,
                         )
-                        CheckItem(label = "All Files Access Permission", ready = files.hasStorageAccess)
                         CheckItem(
                             label = if (hasSavedLogin) "Battle.net Login (Configured)" else "Battle.net Login (Configure below play button)",
                             ready = hasSavedLogin,
@@ -459,14 +416,12 @@ fun WoWForeverScreen(
                 }
             }
 
-            if (files.needsInstall && files.hasStorageAccess) {
+            if (files.needsInstall) {
                 Spacer(modifier = Modifier.height(16.dp))
                 InstallCard(
                     isUpgrade = files.isLegacyBeta,
                     gamePath = gamePath,
                     freeSpaceBytes = remember(gamePath, isUpdating) { GamePath.freeSpaceBytes(gamePath) },
-                    enabled = !isUpdating && !isLaunching,
-                    onChangeLocation = { folderPicker.launch(null) },
                 )
             }
 
@@ -523,12 +478,6 @@ fun WoWForeverScreen(
                     )
                 } else {
                     when {
-                        !files.hasStorageAccess -> PrimaryButton(
-                            text = "GRANT STORAGE PERMISSION",
-                            icon = Icons.Default.FolderOpen,
-                            enabled = !isLaunching && !isUpdating,
-                            onClick = { StorageUtils.requestManageExternalStoragePermission(context) },
-                        )
                         files.needsInstall -> {
                             PrimaryButton(
                                 text = if (files.isLegacyBeta) "UPGRADE TO FULL RELEASE" else "DOWNLOAD & INSTALL",
@@ -536,16 +485,6 @@ fun WoWForeverScreen(
                                 enabled = !isLaunching && !isUpdating,
                                 onClick = ::performInstall,
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedButton(
-                                onClick = { folderPicker.launch(null) },
-                                modifier = Modifier.fillMaxWidth(0.85f).height(48.dp),
-                                shape = RoundedCornerShape(14.dp),
-                            ) {
-                                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(20.dp), tint = WowGold)
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text("LOCATE EXISTING FILES", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WowGold)
-                            }
                         }
                         versionStatus?.isOutdated == true -> {
                             PrimaryButton(
@@ -584,7 +523,6 @@ fun WoWForeverScreen(
                             checkVersionStatus()
                                 }
                         if (!files.needsInstall) {
-                            LinkButton("Location", Icons.Default.FolderOpen) { folderPicker.launch(null) }
                             // Some file managers label zips as generic binary files, so both types are offered.
                             LinkButton("Add-on", Icons.Default.Extension, enabled = !isLaunching && !isUpdating) {
                                 addonPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
@@ -669,12 +607,6 @@ fun WoWForeverScreen(
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = {
-                        showUpgradeDialog = false
-                        folderPicker.launch(null)
-                    }) {
-                        Text("CHOOSE FOLDER", color = WowMuted)
-                    }
                     TextButton(onClick = { showUpgradeDialog = false }) {
                         Text("LATER", color = WowMuted)
                     }
@@ -685,39 +617,6 @@ fun WoWForeverScreen(
         )
     }
 
-    if (showStoragePermissionDialog) {
-        AlertDialog(
-            onDismissRequest = { showStoragePermissionDialog = false },
-            title = { Text(text = "Storage Permission Required", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = WowGold) },
-            text = {
-                Text(
-                    text = "Android requires 'All files access' for WoW Forever to read and update game files in this directory.\n\nPlease enable 'Allow access to manage all files' on the next screen.",
-                    fontSize = 13.sp,
-                    color = Color(0xFFE2E8F0),
-                    lineHeight = 18.sp
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showStoragePermissionDialog = false
-                        StorageUtils.requestManageExternalStoragePermission(context)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = WowBronze, contentColor = Color.White),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("OPEN SETTINGS", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showStoragePermissionDialog = false }) {
-                    Text("CANCEL", color = WowMuted)
-                }
-            },
-            containerColor = Color(0xFF1B2838),
-            shape = RoundedCornerShape(16.dp),
-        )
-    }
 
 }
 
@@ -784,63 +683,37 @@ enum class RenderResolution(val size: String, val label: String) {
 }
 
 object GamePath {
-    private const val KEY_GAME_PATH = "game_path"
-
-    private val defaultPath = File(Environment.getExternalStorageDirectory(), "WoW Forever")
+    /**
+     * The one place the game lives: a folder inside the app's private storage. No storage permission is needed for it,
+     * and no other app or folder on the phone is reachable from the game.
+     */
+    fun load(context: Context): String = File(context.filesDir, "wow-forever").also { it.mkdirs() }.absolutePath
 
     data class Status(
         val exeExists: Boolean = false,
         val dataExists: Boolean = false,
         val buildInfoExists: Boolean = false,
         val products: Set<String> = emptySet(),
-        val hasStorageAccess: Boolean = true,
     ) {
         val hasForever get() = TARGET_PRODUCT in products
         val isLegacyBeta get() = !hasForever && LEGACY_PRODUCT in products
         val isWrongGame get() = buildInfoExists && products.isNotEmpty() && !hasForever && !isLegacyBeta
         val needsInstall get() = !isWrongGame && !(hasForever && dataExists)
-        val isReady get() = exeExists && dataExists && hasForever && hasStorageAccess
+        val isReady get() = exeExists && dataExists && hasForever
     }
 
-    fun status(context: Context, path: String): Status {
+    fun status(path: String): Status {
         val root = File(path)
         return Status(
             exeExists = File(root, "$FLAVOR_DIR/$EXE_NAME").exists(),
             dataExists = File(root, "Data").listFiles()?.isNotEmpty() == true,
             buildInfoExists = File(root, BUILD_INFO).isFile,
             products = productsOf(root),
-            hasStorageAccess = StorageUtils.hasStoragePermission(context, path),
         )
     }
 
-    /**
-     * The folder the user picked, as long as it still exists. Otherwise the first default location (internal storage, then
-     * each SD card) that holds an install, preferring the full release over the beta.
-     */
-    fun load(context: Context): String {
-        val saved = prefs(context).getString(KEY_GAME_PATH, null)?.let(::File)
-        if (saved != null && saved.isDirectory) return saved.absolutePath
-        val defaults = listOf(defaultPath) + context.getExternalFilesDirs(null).drop(1).filterNotNull()
-            .map { File(it.path.substringBefore("/Android/"), defaultPath.name) }
-        val usable = defaults.firstOrNull { TARGET_PRODUCT in productsOf(it) } ?: defaults.firstOrNull { LEGACY_PRODUCT in productsOf(it) }
-        return (usable ?: saved ?: defaultPath).absolutePath
-    }
-
-    /** Installs into [picked] if it's empty, or into a new "WoW Forever" folder inside it (e.g. an SD card's root). */
-    fun installDirFor(picked: File): File =
-        if (picked.listFiles().isNullOrEmpty()) picked else File(picked, defaultPath.name)
-
-    fun save(context: Context, path: String) {
-        prefs(context).edit().putString(KEY_GAME_PATH, path).apply()
-    }
-
     fun isReady(context: Context, path: String = load(context)): Boolean =
-        path.isNotEmpty() && status(context, path).isReady
-
-    fun findGameRoot(picked: File): File? =
-        sequenceOf(picked, picked.parentFile, File(picked, "WoW Forever"), File(picked, "World of Warcraft"))
-            .filterNotNull()
-            .firstOrNull { File(it, BUILD_INFO).isFile }
+        path.isNotEmpty() && status(path).isReady
 
     fun freeSpaceBytes(path: String): Long =
         generateSequence(File(path)) { it.parentFile }.firstOrNull { it.exists() }?.usableSpace ?: 0L
@@ -849,7 +722,7 @@ object GamePath {
 }
 
 @Composable
-private fun InstallCard(isUpgrade: Boolean, gamePath: String, freeSpaceBytes: Long, enabled: Boolean, onChangeLocation: () -> Unit) {
+private fun InstallCard(isUpgrade: Boolean, gamePath: String, freeSpaceBytes: Long) {
     Card(
         modifier = Modifier
             .fillMaxWidth(0.9f)
@@ -870,7 +743,7 @@ private fun InstallCard(isUpgrade: Boolean, gamePath: String, freeSpaceBytes: Lo
                         "$FLAVOR_DIR/. Your existing game data is reused, so only the new client downloads (about 100 MB)."
                 } else {
                     "Downloads the ARM64 game client and archive indexes (about 250 MB) from Blizzard's CDN. The rest of the " +
-                        "game streams in as you play and can grow past 50 GB, so pick a location with room to spare."
+                        "game streams in as you play and can grow to about 50 GB, so keep that much free internal storage."
                 },
                 fontSize = 12.sp,
                 color = Color(0xFFCBD5E1),
@@ -882,14 +755,6 @@ private fun InstallCard(isUpgrade: Boolean, gamePath: String, freeSpaceBytes: Lo
                 fontSize = 11.sp,
                 color = WowSubtle,
             )
-            if (!isUpgrade) {
-                LinkButton("Change Install Location", Icons.Default.FolderOpen, enabled = enabled, onClick = onChangeLocation)
-                Text(
-                    text = "Already copied the game from a PC? Use Locate Existing Files below.",
-                    fontSize = 11.sp,
-                    color = WowSubtle,
-                )
-            }
         }
     }
 }
@@ -965,11 +830,6 @@ private fun CheckItem(label: String, ready: Boolean) {
     }
 }
 
-private class StorageAccessDeniedException(cause: Throwable) : Exception(cause)
-
-private fun Throwable.isPermissionDenied() =
-    message?.let { "EPERM" in it || "Operation not permitted" in it } == true
-
 private const val DEFAULT_DRIVER = "Turnip-WoW-scheduler-test"
 private const val ADRENO_8XX_DRIVER = "Turnip-V32-RP6sched"
 private const val PROTON_VERSION = "proton-11.0-90624-arm64ec"
@@ -1031,12 +891,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
     installBundledComponents(context, onStatus)
 
     check(File(gameRoot, BUILD_INFO).exists()) { "Missing $BUILD_INFO in $gameRoot. Copy it from your WoW install." }
-    try {
-        ensureGameConfig(gameRoot, screenSize, GameRegion.saved(context))
-    } catch (e: Exception) {
-        if (e.isPermissionDenied()) throw StorageAccessDeniedException(e)
-        throw e
-    }
+    ensureGameConfig(gameRoot, screenSize, GameRegion.saved(context))
 
     val arm64Exe = File(gameRoot, "$FLAVOR_DIR/$EXE_NAME")
     if (!arm64Exe.exists()) {
@@ -1090,7 +945,7 @@ private fun containerConfig(gameRoot: File, gpu: GpuProfile, screenSize: String,
         put("wineVersion", "$PROTON_VERSION-1")
         put("containerVariant", "bionic")
         put("fexcoreVersion", "2609-0")
-        put("drives", "D:/storage/emulated/0/DownloadE:/data/data/app.wowforever/storageG:${gameRoot.path}")
+        put("drives", "E:/data/data/app.wowforever/storageG:${gameRoot.path}")
         put("executablePath", "G:\\$FLAVOR_DIR\\$EXE_NAME")
         put("execArgs", "-d3d11")
         put("showFPS", true)

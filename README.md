@@ -30,7 +30,7 @@ Requirements:
   - The Adreno 850 (e.g. RedMagic 12 Pro) has no Turnip driver that renders WoW correctly yet (#103).
   - MediaTek, Kirin and other non-Adreno GPUs have no Turnip driver at all (#96, #101).
 - Android 10 or newer, 64-bit.
-- About **60 GB** free for the game data (internal storage or SD card), plus about 4 GB of internal storage for the app and its Windows environment.
+- About **60 GB** free for the game data (all in internal storage), plus about 4 GB for the app and its Windows environment.
 - Wi-Fi. A computer is optional: it only speeds up the first install by copying the game data over instead of streaming it.
 
 ---
@@ -45,34 +45,11 @@ Releases from v2.4.5 on have a build provenance attestation: a signed record tha
 
 ### 2. Install the game
 
-Open **WoW Forever** and grant **All files access** when asked; the app needs it to read and write the game folder. The launcher then shows **Install World of Warcraft** with the install location, which defaults to `/storage/emulated/0/WoW Forever/`. Tap **Change Install Location** to use another folder, such as one on an SD card (picking a folder that isn't empty, like the card's root, installs into a new `WoW Forever` folder inside it), then tap **Download & Install**.
+Open **WoW Forever** and tap **Download & Install**. The game lives in one fixed folder inside the app's private storage (`/data/data/app.wowforever/files/wow-forever`). The app needs **no storage permission**: no "All files access", and the game cannot see your Downloads, photos or any other app's files. The folder can't be changed, and it is deleted when you uninstall the app or clear its data.
 
-The app downloads the Windows ARM64 client and the CASC archive indexes (about 250 MB) from Blizzard's CDN, checking every hash. The rest of the game data isn't downloaded up front: the game client streams it from Blizzard's CDN as you play and keeps it on disk. Expect longer loading screens the first time you visit a zone. The data grows to about 50 GB once you've been everywhere.
+The app downloads the Windows ARM64 client and the CASC archive indexes (about 250 MB) from Blizzard's CDN, checking every hash. The rest of the game data isn't downloaded up front: the game client streams it from Blizzard's CDN as you play and keeps it on disk. Expect longer loading screens the first time you visit a zone. The data grows to about 50 GB once you've been everywhere, so keep that much free internal storage.
 
-#### Optional: copy the game from a computer instead
-
-If you have WoW Forever installed through Battle.net on a Mac or PC, copying its data skips the streaming. Copy two things from the install root (on a Mac that's `/Applications/World of Warcraft/`) into a `WoW Forever` folder at the root of internal storage or an SD card, where the launcher finds it automatically. Any other folder works too: tap **Locate Existing Files** and pick it.
-
-```
-WoW Forever/
-├── .build.info                   <- from the install root
-└── Data/                         <- the whole Data folder
-```
-
-- `Data/` is the same on every platform, so a Mac, Windows, or ARM install all work.
-- `.build.info` is a hidden file. Copy it too. Without it the game fails with *"CAS system was unable to initialize"*.
-- You don't need `Wow-ARM64.exe`. Mac and x86 installs don't ship it, so the app downloads the matching Windows ARM64 client from Blizzard's CDN when you press Play, and checks its hashes.
-- **Location** switches folders later.
-
-Ways to get the files onto the device:
-
-- **SD Card:** Insert the microSD card into your computer and copy the files over (make sure your file manager shows hidden files so `.build.info` is included).
-- **USB File Transfer:** Connect your device to your computer via USB (in File Transfer / MTP mode) and copy the files directly to internal storage (default: `/storage/emulated/0/WoW Forever/`).
-- **ADB Script:** If you have ADB installed and this repo checked out, you can use the sync script to copy initial files easily over USB:
-
-```bash
-WOW_SRC="/Applications/World of Warcraft" tools/sync_wow_to_device.sh
-```
+Copying an existing install from a PC is not supported in this build, because the private folder can't be reached over USB.
 
 #### Upgrading from the WoW Forever beta
 
@@ -117,7 +94,7 @@ Whenever Blizzard patches the game:
 4. **Instant Boot:** Once the update completes, the launcher automatically transitions into booting World of Warcraft at 60 FPS.
 5. **In-Game Streaming:** The game engine's internal streaming client seamlessly streams any newly introduced assets from Blizzard's edge CDNs during gameplay.
 
-*(Optional fallback: If you ever want to re-seed or mirror your full PC installation over USB, `tools/sync_wow_to_device.sh` is still available.)*
+
 
 ---
 
